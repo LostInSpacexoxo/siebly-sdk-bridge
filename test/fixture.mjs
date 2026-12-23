@@ -96,3 +96,6 @@ DerivativesClient.prototype.getOrderbook = async () => ({
     asks: [['101', '3']],
   },
 });
+MainClient.prototype.getKlines = async ({ startTime }) => [
+  [startTime, '100.000000000000000001', '103', '99', '101', '1.000000000000000001', 0, '101.5'],
+];

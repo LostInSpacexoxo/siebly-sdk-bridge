@@ -76,7 +76,7 @@ export function matchesPair(
 
 // Shared by every transport session in this process.
 const placing = new Set<ExchangeId>();
-export async function prepare(order: UnifiedOrderRequest, cfg: Config, accountId?: string) {
+export async function prepare(order: UnifiedOrderRequest, cfg: Config) {
   validateUnifiedOrder(order);
   const pair = parseCanonicalSymbol(order.symbol, order.market);
   if (!['USD', 'USDT', 'USDC'].includes(pair.quote))
@@ -97,17 +97,13 @@ export async function prepare(order: UnifiedOrderRequest, cfg: Config, accountId
     withinCap: notional.lte(cfg.maxNotionalUsd),
     maxOpenOrders: cfg.maxOpenOrders,
   };
-  const mapped = mapOrderToSdkPayload(rounded, { contractSize: rules.contractSize, accountId });
+  const mapped = mapOrderToSdkPayload(rounded, { contractSize: rules.contractSize });
   return { valid: risk.withinCap, rounded, rules, risk, mapped, warnings: mapped.warnings };
 }
 
 export async function place(order: UnifiedOrderRequest, cfg: Config, confirmLive = false) {
   const live = cfg.live && confirmLive;
-  const preview = await prepare(
-    order,
-    cfg,
-    live && order.exchange === 'htx' && order.market === 'spot' ? process.env.HTX_ACCOUNT_ID : undefined,
-  );
+  const preview = await prepare(order, cfg);
   const base = { ...preview, dryRun: !live, submitted: false };
   if (!preview.valid) return { ...base, error: 'Order exceeds maxNotionalUsd' };
   if (!live) return base;
@@ -116,7 +112,9 @@ export async function place(order: UnifiedOrderRequest, cfg: Config, confirmLive
   placing.add(order.exchange);
   try {
     const keys = credentials(order.exchange, order.market);
-    const transport = sdkTransport(structuredClone(preview.mapped), keys);
+    const mapped = structuredClone(preview.mapped);
+    if (mapped.exchange === 'htx' && mapped.market === 'spot') mapped.payload['account-id'] = keys.accountId!;
+    const transport = sdkTransport(mapped, keys);
     let openOrders: number;
     try {
       openOrders = await transport.countOpenOrders(cfg.maxOpenOrders);
