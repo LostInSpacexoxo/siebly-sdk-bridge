@@ -1,0 +1,38 @@
+import { RestClient as Gate } from 'gateio-api';
+import { SpotClient as KucoinSpot, FuturesClient as KucoinPerp } from 'kucoin-api';
+import { CBAdvancedTradeClient, CBAdvancedTradeGlobalClient } from 'coinbase-api';
+import { RestClient as Hyperliquid } from '@siebly/hyperliquid-api';
+import { SpotClient as KrakenSpot, DerivativesClient as KrakenPerp } from '@siebly/kraken-api';
+import { SpotClient as HtxSpot, FuturesClient as HtxPerp } from '@siebly/htx-api';
+import { MainClient, USDMClient } from 'binance';
+import { RestClientV5 } from 'bybit-api';
+import { RestClient as Okx } from 'okx-api';
+import { RestClientV2 } from 'bitget-api';
+
+const constructors = {
+  gate: Gate,
+  kucoinSpot: KucoinSpot,
+  kucoinPerp: KucoinPerp,
+  coinbaseSpot: CBAdvancedTradeClient,
+  coinbasePerp: CBAdvancedTradeGlobalClient,
+  hyperliquid: Hyperliquid,
+  krakenSpot: KrakenSpot,
+  krakenPerp: KrakenPerp,
+  htxSpot: HtxSpot,
+  htxPerp: HtxPerp,
+  binanceSpot: MainClient,
+  binancePerp: USDMClient,
+  bybit: RestClientV5,
+  okx: Okx,
+  bitget: RestClientV2,
+};
+type Clients = { [K in keyof typeof constructors]: InstanceType<(typeof constructors)[K]> };
+export type ClientOverrides = { [K in keyof Clients]?: Partial<Clients[K]> };
+export function clientPool(overrides: ClientOverrides = {}) {
+  const cache = { ...overrides };
+  return <K extends keyof Clients>(key: K): Clients[K] => {
+    // Constructor keys and result types are paired by the mapped type above.
+    return (cache[key] ??= new constructors[key]({}, { timeout: 10000 }) as Clients[K]) as Clients[K];
+  };
+}
+export type ClientPool = ReturnType<typeof clientPool>;
