@@ -155,7 +155,7 @@ export function coinbase(spotClient: CBAdvancedTradeClient, perpClient: CBAdvanc
             clientId: x.label,
             direction: x.direction,
             type: x.order_type,
-            price: typeof x.price === 'number' ? x.price : null,
+            price: x.price == null || x.price === 'market_price' ? null : x.price,
             quantity: dec(x.amount!).div(rule(x.instrument_name).multiplier).toFixed(),
             filled: dec(x.filled_amount ?? 0)
               .div(rule(x.instrument_name).multiplier)

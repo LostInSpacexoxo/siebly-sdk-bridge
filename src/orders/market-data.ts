@@ -1,3 +1,4 @@
+import { marketTransport } from '../market/transport.js';
 import { OrderKitError } from './errors.js';
 import {
   BinanceSpot,
@@ -25,7 +26,6 @@ function instrument(exchange: ExchangeId, input: SymbolInput) {
   return { exchange, symbol, exchangeSymbol: toExchangeSymbol(exchange, symbol), market: symbol.market };
 }
 type Instrument = ReturnType<typeof instrument>;
-const timeout = { timeout: 10000 };
 export function gateSettlement(quote: string) {
   if (quote !== 'USDT') throw new OrderKitError('Only USDT-settled linear Gate contracts are supported');
   return 'usdt' as const;
@@ -46,8 +46,8 @@ function required<T>(row: T | undefined): T {
 const amount = (v: unknown) => positive(v, 'instrument value').toFixed();
 function minima(quantity?: string | number, notional?: string | number) {
   return {
-    ...(quantity == null || Number(quantity) === 0 ? {} : { minQuantity: amount(quantity) }),
-    ...(notional == null || Number(notional) === 0 ? {} : { minNotional: amount(notional) }),
+    ...(quantity == null || new D(quantity).isZero() ? {} : { minQuantity: amount(quantity) }),
+    ...(notional == null || new D(notional).isZero() ? {} : { minNotional: amount(notional) }),
   };
 }
 function checkPair(i: Instrument, base: string, quote: string) {
@@ -62,8 +62,8 @@ async function lookup(i: Instrument) {
       // Preserve HTTP status on public failures (notably a regional 451).
       const options = { parseExceptions: false };
       const info = spot
-        ? await new BinanceSpot(options, timeout).getExchangeInfo({ symbol })
-        : await new BinanceFutures(options, timeout).getExchangeInfo();
+        ? await new BinanceSpot(options, marketTransport).getExchangeInfo({ symbol })
+        : await new BinanceFutures(options, marketTransport).getExchangeInfo();
       const row = required(info.symbols.find((r) => r.symbol === symbol));
       checkPair(i, row.baseAsset, row.quoteAsset);
       if ('contractType' in row && !['PERPETUAL', 'TRADIFI_PERPETUAL'].includes(row.contractType))
@@ -81,7 +81,7 @@ async function lookup(i: Instrument) {
       };
     }
     case 'bybit': {
-      const client = new Bybit({ throwExceptions: true }, timeout);
+      const client = new Bybit({ throwExceptions: true }, marketTransport);
       if (spot) {
         const { result } = await client.getInstrumentsInfo({ category: 'spot', symbol });
         const r = required(result.list.find((x) => x.symbol === symbol));
@@ -105,7 +105,7 @@ async function lookup(i: Instrument) {
       };
     }
     case 'okx': {
-      const rows = await new Okx({}, timeout).getInstruments({
+      const rows = await new Okx({}, marketTransport).getInstruments({
         instType: spot ? 'SPOT' : 'SWAP',
         instId: symbol,
       });
@@ -121,7 +121,7 @@ async function lookup(i: Instrument) {
       };
     }
     case 'bitget': {
-      const client = new Bitget({}, timeout);
+      const client = new Bitget({}, marketTransport);
       if (spot) {
         const { data } = await client.getSpotSymbolInfo({ symbol });
         const r = required(data.find((x) => x.symbol === symbol));
@@ -132,7 +132,9 @@ async function lookup(i: Instrument) {
           tickSize: precisionIncrement(r.pricePrecision),
           stepSize,
           ...minima(stepSize, usdtQuote ? r.minTradeUSDT : undefined),
-          ...(!usdtQuote && Number(r.minTradeUSDT) > 0 && { minNotionalUsd: amount(r.minTradeUSDT) }),
+          ...(!usdtQuote &&
+            r.minTradeUSDT &&
+            new D(r.minTradeUSDT).gt(0) && { minNotionalUsd: amount(r.minTradeUSDT) }),
         };
       }
       const { data } = await client.getFuturesContractConfig({ symbol, productType: 'USDT-FUTURES' });
@@ -145,7 +147,7 @@ async function lookup(i: Instrument) {
       };
     }
     case 'gateio': {
-      const client = new Gate({}, timeout);
+      const client = new Gate({}, marketTransport);
       if (spot) {
         const r = await client.getSpotCurrencyPair({ currency_pair: symbol });
         return {
@@ -167,14 +169,14 @@ async function lookup(i: Instrument) {
     }
     case 'kucoin': {
       if (spot) {
-        const { data: r } = await new KuSpot({}, timeout).getSymbol({ symbol });
+        const { data: r } = await new KuSpot({}, marketTransport).getSymbol({ symbol });
         return {
           tickSize: amount(r.priceIncrement),
           stepSize: amount(r.baseIncrement),
           ...minima(r.baseMinSize, r.minFunds),
         };
       }
-      const { data: r } = await new KuFutures({}, timeout).getSymbol({ symbol });
+      const { data: r } = await new KuFutures({}, marketTransport).getSymbol({ symbol });
       if (r.isInverse) throw new OrderKitError('Inverse contract');
       return {
         tickSize: amount(r.tickSize),
@@ -184,7 +186,7 @@ async function lookup(i: Instrument) {
     }
     case 'coinbase': {
       if (!spot) {
-        const r = await new CoinbaseGlobal({}, timeout).getInstrument({
+        const r = await new CoinbaseGlobal({}, marketTransport).getInstrument({
           instrument_name: coinbasePerpetual(i.symbol.base),
         });
         const bands = r.tick_size_steps;
@@ -201,7 +203,7 @@ async function lookup(i: Instrument) {
           minQuantity: amount(r.min_trade_amount),
         };
       }
-      const r = await new Coinbase({}, timeout).getPublicProduct({ product_id: symbol });
+      const r = await new Coinbase({}, marketTransport).getPublicProduct({ product_id: symbol });
       return {
         tickSize: amount(r.price_increment || r.quote_increment),
         stepSize: amount(r.base_increment),
@@ -210,7 +212,7 @@ async function lookup(i: Instrument) {
     }
     case 'kraken': {
       if (spot) {
-        const { result } = await new KrakenSpot({}, timeout).getAssetPairs({ pair: symbol });
+        const { result } = await new KrakenSpot({}, marketTransport).getAssetPairs({ pair: symbol });
         const r = required(Object.values(result)[0]);
         return {
           tickSize: r.tick_size ? amount(r.tick_size) : increment(r.pair_decimals),
@@ -218,7 +220,7 @@ async function lookup(i: Instrument) {
           ...minima(r.ordermin, r.costmin),
         };
       }
-      const { instruments } = await new KrakenFutures({}, timeout).getInstruments();
+      const { instruments } = await new KrakenFutures({}, marketTransport).getInstruments();
       const r = required(instruments.find((x) => x.symbol.toUpperCase() === symbol));
       const contractSize = amount(r.contractSize);
       return {
@@ -229,11 +231,13 @@ async function lookup(i: Instrument) {
     }
     case 'htx': {
       if (spot) {
-        const { data } = await new HtxSpot({}, timeout).getMarketSymbolsSettings({ symbols: symbol });
+        const { data } = await new HtxSpot({}, marketTransport).getMarketSymbolsSettings({ symbols: symbol });
         const r = required(data.find((x) => x.symbol === symbol));
         return { tickSize: increment(r.pp), stepSize: increment(r.ap), ...minima(undefined, r.minov) };
       }
-      const { data } = await new HtxFutures({}, timeout).getLinearSwapContractInfo({ contract_code: symbol });
+      const { data } = await new HtxFutures({}, marketTransport).getLinearSwapContractInfo({
+        contract_code: symbol,
+      });
       const r = required(data.find((x) => x.contract_code === symbol));
       return {
         tickSize: amount(r.price_tick),
@@ -242,7 +246,7 @@ async function lookup(i: Instrument) {
       };
     }
     case 'hyperliquid': {
-      const client = new Hyperliquid({}, timeout);
+      const client = new Hyperliquid({}, marketTransport);
       let decimals: number;
       if (spot) {
         const { tokens, universe } = await client.getSpotMetadata();

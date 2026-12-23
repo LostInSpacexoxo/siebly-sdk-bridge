@@ -5,8 +5,9 @@ async function main() {
   const args = process.argv.slice(2);
   const exportDoc = args.length === 1 && args[0] === 'openapi';
   let cfg;
-  try { cfg = config(exportDoc ? [] : args); }
-  catch {
+  try {
+    cfg = config(exportDoc ? [] : args);
+  } catch {
     process.stderr.write('Invalid CLI options. See --help.\n');
     process.exitCode = 2;
     return;
@@ -15,13 +16,14 @@ async function main() {
     process.stdout.write((cfg.help ? help : version) + '\n');
     return;
   }
-  if (Object.keys(process.env).some(k => (k.endsWith('TRACE') || k === 'NODE_DEBUG') && process.env[k])) {
+  if (Object.keys(process.env).some((k) => (k.endsWith('TRACE') || k === 'NODE_DEBUG') && process.env[k])) {
     process.stderr.write('Disable SDK and Node network tracing before starting the bridge.\n');
     process.exitCode = 2;
     return;
   }
   // SDK diagnostics can include signed request details. Only bridge-owned status is emitted.
-  for (const method of ['log','info','debug','warn','error','trace'] as const) console[method] = () => {};
+  for (const method of ['log', 'info', 'debug', 'warn', 'error', 'trace'] as const)
+    console[method] = () => {};
   if (exportDoc) {
     const { openapi } = await import('./openapi.js');
     process.stdout.write(JSON.stringify(openapi(), null, 2) + '\n');
@@ -44,12 +46,18 @@ async function main() {
     process.once('SIGTERM', stop);
   } else {
     let stopping = false;
-    const stop = () => { stopping = true; process.stdin.destroy(); };
+    const stop = () => {
+      stopping = true;
+      process.stdin.destroy();
+    };
     process.once('SIGINT', stop);
     process.once('SIGTERM', stop);
     const { stdio } = await import('./stdio.js');
-    try { await stdio(dispatch); }
-    catch (err) { if (!stopping) throw err; }
+    try {
+      await stdio(dispatch);
+    } catch (err) {
+      if (!stopping) throw err;
+    }
   }
 }
 main().catch(() => {

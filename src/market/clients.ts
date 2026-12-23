@@ -1,3 +1,4 @@
+import { marketTransport } from './transport.js';
 import { RestClient as Gate } from 'gateio-api';
 import { SpotClient as KucoinSpot, FuturesClient as KucoinPerp } from 'kucoin-api';
 import { CBAdvancedTradeClient, CBAdvancedTradeGlobalClient } from 'coinbase-api';
@@ -27,12 +28,15 @@ const constructors = {
   bitget: RestClientV2,
 };
 type Clients = { [K in keyof typeof constructors]: InstanceType<(typeof constructors)[K]> };
-export type ClientOverrides = { [K in keyof Clients]?: Partial<Clients[K]> };
-export function clientPool(overrides: ClientOverrides = {}) {
-  const cache = { ...overrides };
+export function clientPool() {
+  const cache: Partial<Clients> = {};
   return <K extends keyof Clients>(key: K): Clients[K] => {
-    // Constructor keys and result types are paired by the mapped type above.
-    return (cache[key] ??= new constructors[key]({}, { timeout: 10000 }) as Clients[K]) as Clients[K];
+    const existing = cache[key];
+    if (existing) return existing;
+    // The lookup key pairs the SDK constructor with its concrete instance type.
+    const client = new constructors[key]({}, marketTransport) as Clients[K];
+    cache[key] = client;
+    return client;
   };
 }
 export type ClientPool = ReturnType<typeof clientPool>;

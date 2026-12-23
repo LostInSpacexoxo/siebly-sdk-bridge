@@ -22,8 +22,10 @@ function fourHourBars(rows: Candle[]) {
       prev.low = D.min(prev.low, row.low).toFixed();
       prev.close = row.close;
       prev.volume = new D(prev.volume).plus(row.volume).toFixed();
-      prev.quoteVolume = prev.quoteVolume === null || row.quoteVolume === null
-        ? null : new D(prev.quoteVolume).plus(row.quoteVolume).toFixed();
+      prev.quoteVolume =
+        prev.quoteVolume === null || row.quoteVolume === null
+          ? null
+          : new D(prev.quoteVolume).plus(row.quoteVolume).toFixed();
     }
   }
   return [...groups.values()];
@@ -51,21 +53,14 @@ export const coinbase: CandleReader = async (i, w, client) => {
       resolution: global[w.interval],
     };
     // The pinned SDK convenience method uses POST. Coinbase Global requires GET.
-    const r: Awaited<ReturnType<typeof perp.getTradingviewChartData>> =
-      await perp.get('/api/v2/public/get_tradingview_chart_data', params);
+    const r: Awaited<ReturnType<typeof perp.getTradingviewChartData>> = await perp.get(
+      '/api/v2/public/get_tradingview_chart_data',
+      params,
+    );
     if (r.status === 'no_data') return [];
     if (!r.ticks) throw new Error('Missing Coinbase chart ticks');
     rows = r.ticks.map((t, n) =>
-      candle(
-        w.interval,
-        t,
-        r.open?.[n],
-        r.high?.[n],
-        r.low?.[n],
-        r.close?.[n],
-        r.volume?.[n],
-        r.cost?.[n],
-      ),
+      candle(w.interval, t, r.open?.[n], r.high?.[n], r.low?.[n], r.close?.[n], r.volume?.[n], r.cost?.[n]),
     );
   }
   return w.interval === '4h' ? fourHourBars(rows) : rows;

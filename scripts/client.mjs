@@ -6,14 +6,23 @@ import { fileURLToPath } from 'node:url';
 import { methods } from '../dist/contracts.js';
 
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
-export async function connect(mode, { command = process.execPath, prefix = [cli], args = [], env = {}, token } = {}) {
-  const child = spawn(command, [...prefix, '--' + mode, ...(mode === 'http' ? ['--port','0'] : []), ...args], {
-    env: { PATH: process.env.PATH, ...env }, stdio: ['pipe','pipe','pipe'],
-  });
+export async function connect(
+  mode,
+  { command = process.execPath, prefix = [cli], args = [], env = {}, token } = {},
+) {
+  const child = spawn(
+    command,
+    [...prefix, '--' + mode, ...(mode === 'http' ? ['--port', '0'] : []), ...args],
+    {
+      env: { PATH: process.env.PATH, ...env },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    },
+  );
   const exited = once(child, 'close');
   const stdout = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   const stderr = createInterface({ input: child.stderr })[Symbol.asyncIterator]();
-  let url, id = 0;
+  let url,
+    id = 0;
   let closed = false;
   async function close(signal) {
     if (!closed) {
@@ -25,7 +34,9 @@ export async function connect(mode, { command = process.execPath, prefix = [cli]
     try {
       const [code] = await exited;
       if (code !== 0) throw new Error('Bridge exited unsuccessfully');
-    } finally { clearTimeout(timer); }
+    } finally {
+      clearTimeout(timer);
+    }
   }
   if (mode === 'http') {
     const timer = setTimeout(() => child.kill(), 15000).unref();
@@ -36,7 +47,9 @@ export async function connect(mode, { command = process.execPath, prefix = [cli]
     } catch (err) {
       child.kill();
       throw err;
-    } finally { clearTimeout(timer); }
+    } finally {
+      clearTimeout(timer);
+    }
   }
   async function raw(line) {
     child.stdin.write(line + '\n');
@@ -47,9 +60,13 @@ export async function connect(mode, { command = process.execPath, prefix = [cli]
   async function http(path, params, headers = {}) {
     return fetch(new URL(path, url), {
       method: params === undefined ? 'GET' : 'POST',
-      headers: { ...(params === undefined ? {} : { 'content-type': 'application/json' }),
-        ...(token && { authorization: 'Bearer ' + token }), ...headers },
-      ...(params !== undefined && { body: JSON.stringify(params) }), signal: AbortSignal.timeout(120000),
+      headers: {
+        ...(params === undefined ? {} : { 'content-type': 'application/json' }),
+        ...(token && { authorization: 'Bearer ' + token }),
+        ...headers,
+      },
+      ...(params !== undefined && { body: JSON.stringify(params) }),
+      signal: AbortSignal.timeout(120000),
     });
   }
   async function call(method, params = {}) {

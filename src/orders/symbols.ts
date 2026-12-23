@@ -35,6 +35,8 @@ export function toExchangeSymbol(exchange: ExchangeId, input: SymbolInput): stri
   checkExchange(exchange);
   const { base, quote, market } = parseCanonicalSymbol(input);
   const perp = market === 'perp';
+  if (perp && ['okx', 'kucoin'].includes(exchange) && quote === 'USD')
+    throw new OrderKitError('USD inverse contracts are unsupported');
   const xbt = base === 'BTC' ? 'XBT' : base;
   switch (exchange) {
     case 'bitget':

@@ -40,6 +40,8 @@ export function config(args: string[]) {
   });
   if ((v.stdio && v.http) || (!v.http && (v.host !== undefined || v.port !== undefined)))
     throw new Error('Select one transport and use host/port only with --http.');
+  if (v['auth-token'] !== undefined && (!v.http || !v['auth-token'].trim()))
+    throw new Error('Expected a nonempty HTTP bearer token.');
   function integer(raw: string, min: number, max: number) {
     const n = Number(raw);
     if (!/^\d+$/.test(raw) || !Number.isSafeInteger(n) || n < min || n > max)

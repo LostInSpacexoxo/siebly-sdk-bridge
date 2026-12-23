@@ -8,7 +8,7 @@ import { openapi } from './openapi.js';
 import { parse, rpc, rpcError } from './rpc.js';
 import type { Dispatch } from './service.js';
 
-export const maxBytes = 1024 * 1024;
+import { maxBytes } from './rpc.js';
 async function body(req: IncomingMessage) {
   const chunks: Buffer[] = [];
   let size = 0;
@@ -23,29 +23,59 @@ async function body(req: IncomingMessage) {
   return parse(Buffer.concat(chunks).toString('utf8'));
 }
 function json(res: ServerResponse, status: number, value?: unknown) {
-  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  res.writeHead(status, {
+    'Content-Type': 'application/json',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  });
   res.end(value === undefined ? undefined : JSON.stringify(value));
 }
 function authorized(header: string | undefined, token: string) {
-  const actual = Buffer.from(header ?? ''), expected = Buffer.from('Bearer ' + token);
+  const actual = Buffer.from(header ?? ''),
+    expected = Buffer.from('Bearer ' + token);
   return expected.length === actual.length && timingSafeEqual(actual, expected);
 }
-const headers = new Set(['host','connection','content-type','content-length','transfer-encoding','accept','accept-encoding',
-  'accept-language','user-agent','authorization','cache-control','pragma','origin','sec-fetch-mode','expect','traceparent','tracestate']);
+const headers = new Set([
+  'host',
+  'connection',
+  'content-type',
+  'content-length',
+  'transfer-encoding',
+  'accept',
+  'accept-encoding',
+  'accept-language',
+  'user-agent',
+  'authorization',
+  'cache-control',
+  'pragma',
+  'origin',
+  'sec-fetch-mode',
+  'expect',
+  'traceparent',
+  'tracestate',
+]);
 export async function listen(cfg: Config, dispatch: Dispatch) {
   const routes = new Map(Object.entries(methods).map(([name, route]) => [route.path, name as Method]));
   const doc = openapi();
   const server = createServer({ headersTimeout: 10000, requestTimeout: 30000 }, async (req, res) => {
     try {
       const path = req.url ?? '';
-      if (path.includes('?') || Object.keys(req.headers).some(key => !headers.has(key)))
+      if (path.includes('?') || Object.keys(req.headers).some((key) => !headers.has(key)))
         throw new Fault(-32600, 'Unsupported query or header', 400, { kind: 'request_metadata' });
-      if (req.headers.origin) throw new Fault(-32600, 'Browser origins are disabled', 403, { kind: 'origin' });
+      if (req.headers.authorization && (!cfg.token || !authorized(req.headers.authorization, cfg.token)))
+        throw new Fault(-32001, 'Invalid bridge bearer credential', 401, { kind: 'unauthorized' });
+      if (req.headers.origin)
+        throw new Fault(-32600, 'Browser origins are disabled', 403, { kind: 'origin' });
       const name = routes.get(path);
       if (!name && path !== '/rpc' && path !== '/openapi.json')
         throw new Fault(-32601, 'Route not found', 404, { kind: 'route' });
-      if (path !== '/healthz' && path !== '/openapi.json' && cfg.token && !authorized(req.headers.authorization, cfg.token)) {
-        res.setHeader('WWW-Authenticate','Bearer');
+      if (
+        path !== '/healthz' &&
+        path !== '/openapi.json' &&
+        cfg.token &&
+        !authorized(req.headers.authorization, cfg.token)
+      ) {
+        res.setHeader('WWW-Authenticate', 'Bearer');
         throw new Fault(-32001, 'Bearer authentication required', 401, { kind: 'unauthorized' });
       }
       const verb = path === '/rpc' ? 'POST' : name ? methods[name].verb.toUpperCase() : 'GET';
@@ -80,6 +110,10 @@ export async function listen(cfg: Config, dispatch: Dispatch) {
     server.listen(cfg.port, cfg.host, resolve);
   });
   const { address, port } = server.address() as AddressInfo;
-  process.stderr.write(JSON.stringify({ url: 'http://' + (address.includes(':') ? '[' + address + ']' : address) + ':' + port }) + '\n');
-  return () => new Promise<void>(resolve => server.close(() => resolve()));
+  process.stderr.write(
+    JSON.stringify({
+      url: 'http://' + (address.includes(':') ? '[' + address + ']' : address) + ':' + port,
+    }) + '\n',
+  );
+  return () => new Promise<void>((resolve) => server.close(() => resolve()));
 }

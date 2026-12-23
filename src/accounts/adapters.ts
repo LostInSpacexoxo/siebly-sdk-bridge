@@ -1,3 +1,4 @@
+import { marketTransport } from '../market/transport.js';
 import { RestClient as Gate } from 'gateio-api';
 import { SpotClient as KuSpot, FuturesClient as KuPerp } from 'kucoin-api';
 import { CBAdvancedTradeClient, CBAdvancedTradeGlobalClient } from 'coinbase-api';
@@ -60,7 +61,7 @@ function driver(
   const values = suffixes[venue].map((s) => env[venue.toUpperCase() + '_' + s]);
   const [apiKey, apiSecret, apiPass] = values;
   const opts = { apiKey, apiSecret };
-  const network = { timeout: 20000 };
+  const network = { ...marketTransport, timeout: 20000 };
   // Keep the mock boundary at the SDK constructor, so every request stays typechecked.
   function client<T>(index: number, create: () => T): T {
     const injected = clients[venue] as readonly unknown[] | undefined;

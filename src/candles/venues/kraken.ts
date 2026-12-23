@@ -24,7 +24,5 @@ export const kraken: CandleReader = async (i, w, client) => {
     to: Math.floor(w.end / 1000),
     count: w.limit,
   });
-  return r.candles.map((v) =>
-    candle(w.interval, v.time, v.open, v.high, v.low, v.close, v.volume),
-  );
+  return r.candles.map((v) => candle(w.interval, v.time, v.open, v.high, v.low, v.close, v.volume));
 };

@@ -17,9 +17,7 @@ export const kucoin: CandleReader = async (i, w, client) => {
       startAt: Math.floor(w.start / 1000),
       endAt: Math.floor(w.end / 1000),
     });
-    return r.data.map((v) =>
-      candle(w.interval, Number(v[0]) * 1000, v[1], v[3], v[4], v[2], v[5], v[6]),
-    );
+    return r.data.map((v) => candle(w.interval, Number(v[0]) * 1000, v[1], v[3], v[4], v[2], v[5], v[6]));
   }
   const api = client('kucoinPerp');
   const [r, contract] = await Promise.all([

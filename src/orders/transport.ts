@@ -1,3 +1,4 @@
+import { marketTransport } from '../market/transport.js';
 import type { MappedSdkOrder } from './mappers.js';
 import { OrderKitError } from './errors.js';
 import {
@@ -100,7 +101,7 @@ async function countPages(
   } while (true);
 }
 export function sdkTransport(m: MappedSdkOrder, keys: Credentials): OrderTransport {
-  const network = { timeout: 10000 };
+  const network = marketTransport;
   switch (m.exchange) {
     case 'binance': {
       const options = { api_key: keys.apiKey, api_secret: keys.apiSecret };
@@ -325,7 +326,17 @@ export function sdkTransport(m: MappedSdkOrder, keys: Credentials): OrderTranspo
     case 'hyperliquid': {
       const c = new Hyperliquid(keys, network);
       return {
-        countOpenOrders: async () => listLength(await c.getOpenOrders()),
+        async countOpenOrders(cap) {
+          let count = listLength(await c.getOpenOrders());
+          if (count < cap) {
+            for (const dex of await c.getPerpDexs()) {
+              if (!dex) continue; // The default DEX also returned the spot orders above.
+              count += listLength(await c.getOpenOrders({ dex: dex.name }));
+              if (count >= cap) break;
+            }
+          }
+          return count;
+        },
         async submit() {
           const r = await c.submitLimitOrder(m.payload);
           accepted(r.status === 'ok');

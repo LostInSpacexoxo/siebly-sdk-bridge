@@ -29,7 +29,10 @@ export function roundPrice(price: Numeric, rules: InstrumentRules, side: 'buy' |
     if (p.gte(band.above)) tick = positive(band.tick, 'tier tick');
   }
   const units = p.div(tick);
-  return positive((side === 'sell' ? units.ceil() : units.floor()).mul(tick).toString(), 'rounded price').toFixed();
+  return positive(
+    (side === 'sell' ? units.ceil() : units.floor()).mul(tick).toString(),
+    'rounded price',
+  ).toFixed();
 }
 export function roundQuantity(qty: Numeric, rules: InstrumentRules): string {
   const step = positive(rules.stepSize, 'stepSize');

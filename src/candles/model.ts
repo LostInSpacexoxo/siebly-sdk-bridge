@@ -22,14 +22,27 @@ function decimal(value: unknown) {
   if (!n.isFinite() || n.isNegative()) throw new Error('Invalid candle field');
   return n.toFixed();
 }
-export function candle(interval: Interval, time: unknown, open: unknown, high: unknown, low: unknown,
-  close: unknown, volume: unknown, quote?: unknown) {
+export function candle(
+  interval: Interval,
+  time: unknown,
+  open: unknown,
+  high: unknown,
+  low: unknown,
+  close: unknown,
+  volume: unknown,
+  quote?: unknown,
+) {
   const openTime = Number(time);
   if (!Number.isSafeInteger(openTime) || openTime < 0) throw new Error('Invalid candle timestamp');
   return {
-    openTime, closeTime: openTime + minutes[interval] * 60000 - 1,
-    open: decimal(open), high: decimal(high), low: decimal(low), close: decimal(close),
-    volume: decimal(volume), quoteVolume: quote == null || quote === '' ? null : decimal(quote),
+    openTime,
+    closeTime: openTime + minutes[interval] * 60000 - 1,
+    open: decimal(open),
+    high: decimal(high),
+    low: decimal(low),
+    close: decimal(close),
+    volume: decimal(volume),
+    quoteVolume: quote == null || quote === '' ? null : decimal(quote),
   };
 }
 export type Candle = ReturnType<typeof candle>;
