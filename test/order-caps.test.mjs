@@ -16,7 +16,7 @@ const overrides = {
       {
         getSpotCurrencyPair: cases.gateio.clients[0].getSpotCurrencyPairs[0],
         getSpotOpenOrders: [{ total: 1 }],
-        getFuturesOrders: [{}],
+        getFuturesOrders: ({ settle }) => (settle === 'usd1' ? [{}] : []),
       },
     ],
   ],
@@ -108,7 +108,12 @@ const overrides = {
       {
         getSpotSymbolInfo: cases.bitget.clients[0].getSpotSymbolInfo,
         getSpotOpenOrders: { data: [{ orderId: '11' }] },
-        getFuturesOpenOrders: { data: { entrustedList: [{}], endId: '22' } },
+        getFuturesOpenOrders: ({ productType, status }) => ({
+          data: {
+            entrustedList: productType === 'USDC-FUTURES' && status === 'partially_filled' ? [{}] : null,
+            endId: '22',
+          },
+        }),
       },
     ],
   ],

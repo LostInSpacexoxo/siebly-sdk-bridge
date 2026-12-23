@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { methods } from './contracts.js';
-import { version } from './config.js';
-import { hyperliquidNotice } from './orders/mappers.js';
+import { hyperliquidNotice, version } from './config.js';
 
 type Schema = Record<string, unknown>;
 const ref = (name: string) => ({ $ref: '#/components/schemas/' + name });

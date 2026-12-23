@@ -3,6 +3,21 @@ import { exchanges, type ExchangeId } from './orders/types.js';
 import { checkExchange } from './orders/symbols.js';
 import { positive } from './orders/rounding.js';
 
+const traceFlags = [
+  'NODE_DEBUG',
+  'GATETRACE',
+  'KUCOINTRACE',
+  'CBTRACE',
+  'KRAKENTRACE',
+  'HTXTRACE',
+  'BYBITTRACE',
+  'BITGETTRACE',
+];
+export const tracing = () => traceFlags.some((name) => Boolean(process.env[name]));
+
+export const hyperliquidNotice =
+  'Hyperliquid SDK referral code SIEBLY: live writes may set this referral and trigger main-wallet approval of a 0.1% builder fee.';
+
 export const version = '0.1.0';
 export const help = `siebly-sdk-bridge 0.1.0
 

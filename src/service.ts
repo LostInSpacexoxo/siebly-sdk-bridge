@@ -1,5 +1,5 @@
 import { methods, type Method, type Params } from './contracts.js';
-import { type Config, version } from './config.js';
+import { type Config, version, hyperliquidNotice } from './config.js';
 import { Fault, invalid } from './errors.js';
 import { orderBook } from './books/market.js';
 import { estimateSlippage } from './books/walker.js';
@@ -7,7 +7,7 @@ import { candles } from './candles/index.js';
 import { funding, lastTrade } from './market/data.js';
 import { D } from './orders/rounding.js';
 import { OrderKitError } from './orders/errors.js';
-import { hyperliquidNotice, type MappedSdkOrder } from './orders/mappers.js';
+import type { MappedSdkOrder } from './orders/mappers.js';
 import type { ExchangeId } from './orders/types.js';
 import { account, accountSymbol, cancel, envNames, matchesPair, pairFor, place, prepare } from './trading.js';
 

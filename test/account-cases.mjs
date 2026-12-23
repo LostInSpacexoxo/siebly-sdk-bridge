@@ -615,7 +615,8 @@ export const cases = {
           },
         ]),
         getSpotOpenOrders: bit([{ ...bgOrder, orderId: '11' }]),
-        getFuturesOpenOrders: bit({ entrustedList: [bgOrder] }),
+        getFuturesOpenOrders: ({ status }) =>
+          bit({ entrustedList: status === 'partially_filled' ? [bgOrder] : null }),
         spotCancelOrder: bit({ orderId: '11' }),
         futuresCancelOrder: bit({ orderId: '22' }),
       },

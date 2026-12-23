@@ -1,3 +1,4 @@
+import { tracing } from '../config.js';
 import { marketTransport } from '../market/transport.js';
 import type { MappedSdkOrder } from './mappers.js';
 import { OrderKitError } from './errors.js';
@@ -25,16 +26,6 @@ export interface OrderTransport {
   countOpenOrders(cap: number): Promise<number>;
   submit(): Promise<string>;
 }
-const traceFlags = [
-  'GATETRACE',
-  'KUCOINTRACE',
-  'CBTRACE',
-  'KRAKENTRACE',
-  'HTXTRACE',
-  'BYBITTRACE',
-  'BITGETTRACE',
-];
-const tracing = () => traceFlags.some((name) => Boolean(process.env[name]));
 const startedWithTracing = tracing();
 function env(name: string): string {
   const value = process.env[name];
@@ -184,18 +175,20 @@ export function sdkTransport(m: MappedSdkOrder, keys: Credentials): OrderTranspo
             });
             return { rows, next: rows.length === limit ? id(rows.at(-1)?.orderId) : undefined };
           });
-          for (const status of ['live', 'partially_filled'] as const) {
-            if (total >= cap) break;
-            total += await countPages(cap - total, 100, async (limit, idLessThan) => {
-              const { data } = await c.getFuturesOpenOrders({
-                productType: 'USDT-FUTURES',
-                status,
-                limit: String(limit),
-                ...(idLessThan && { idLessThan }),
+          for (const productType of ['USDT-FUTURES', 'USDC-FUTURES'] as const) {
+            for (const status of ['live', 'partially_filled'] as const) {
+              if (total >= cap) return total;
+              total += await countPages(cap - total, 100, async (limit, idLessThan) => {
+                const { data } = await c.getFuturesOpenOrders({
+                  productType,
+                  status,
+                  limit: String(limit),
+                  ...(idLessThan && { idLessThan }),
+                });
+                const rows = data.entrustedList === null ? [] : data.entrustedList;
+                return { rows, next: rows.length === limit ? id(data.endId) : undefined };
               });
-              const rows = data.entrustedList === null ? [] : data.entrustedList;
-              return { rows, next: rows.length === limit ? id(data.endId) : undefined };
-            });
+            }
           }
           return total;
         },
@@ -211,11 +204,15 @@ export function sdkTransport(m: MappedSdkOrder, keys: Credentials): OrderTranspo
       return {
         async countOpenOrders(cap) {
           const groups = await c.getSpotOpenOrders({ account: 'spot', limit: 100 });
-          const n = groups.reduce((sum, group) => sum + count(group.total), 0);
-          if (n >= cap) return n;
-          const limit = Math.min(cap - n, 100);
-          const length = listLength(await c.getFuturesOrders({ settle: 'usdt', status: 'open', limit }));
-          return length >= limit ? cap : n + length;
+          let total = groups.reduce((sum, group) => sum + count(group.total), 0);
+          for (const settle of ['usdt', 'usd1'] as const) {
+            if (total >= cap) return total;
+            const limit = Math.min(cap - total, 100);
+            const length = listLength(await c.getFuturesOrders({ settle, status: 'open', limit }));
+            if (length >= limit) return cap;
+            total += length;
+          }
+          return total;
         },
         submit: async () =>
           id(

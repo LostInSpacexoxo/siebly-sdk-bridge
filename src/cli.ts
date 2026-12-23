@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { config, help, version } from './config.js';
+import { config, help, tracing, version } from './config.js';
 
 async function main() {
   const args = process.argv.slice(2);
@@ -16,7 +16,12 @@ async function main() {
     process.stdout.write((cfg.help ? help : version) + '\n');
     return;
   }
-  if (Object.keys(process.env).some((k) => (k.endsWith('TRACE') || k === 'NODE_DEBUG') && process.env[k])) {
+  if (exportDoc) {
+    const { openapi } = await import('./openapi.js');
+    process.stdout.write(JSON.stringify(openapi(), null, 2) + '\n');
+    return;
+  }
+  if (tracing()) {
     process.stderr.write('Disable SDK and Node network tracing before starting the bridge.\n');
     process.exitCode = 2;
     return;
@@ -24,11 +29,6 @@ async function main() {
   // SDK diagnostics can include signed request details. Only bridge-owned status is emitted.
   for (const method of ['log', 'info', 'debug', 'warn', 'error', 'trace'] as const)
     console[method] = () => {};
-  if (exportDoc) {
-    const { openapi } = await import('./openapi.js');
-    process.stdout.write(JSON.stringify(openapi(), null, 2) + '\n');
-    return;
-  }
   const { service } = await import('./service.js');
   const dispatch = service(cfg);
   if (cfg.http) {

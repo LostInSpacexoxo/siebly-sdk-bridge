@@ -98,27 +98,31 @@ export function bitget(client: RestClientV2): Driver {
           quantityUnit: x.orderType === 'market' && x.side === 'buy' ? 'quote' : 'base',
         }),
       );
-      const futures = await pages(async (idLessThan) => {
-        const r = data(await client.getFuturesOpenOrders({ productType, idLessThan, limit: '100' }));
-        const rows = r.entrustedList ?? [];
-        return { rows, next: rows.length === 100 ? r.endId : undefined };
-      });
-      futures.forEach((x) =>
-        account.order({
-          market: 'perp',
-          symbol: x.symbol,
-          orderId: x.orderId,
-          clientId: x.clientOid,
-          direction: x.side,
-          type: x.orderType,
-          price: x.price,
-          quantity: x.size,
-          filled: x.baseVolume || 0,
-          reduceOnly:
-            (x as typeof x & { reduceOnly?: string }).reduceOnly === 'YES' || x.tradeSide === 'close',
-          time: x.cTime,
-        }),
-      );
+      for (const status of ['live', 'partially_filled'] as const) {
+        const futures = await pages(async (idLessThan) => {
+          const r = data(
+            await client.getFuturesOpenOrders({ productType, status, idLessThan, limit: '100' }),
+          );
+          const rows = r.entrustedList ?? [];
+          return { rows, next: rows.length === 100 ? r.endId : undefined };
+        });
+        futures.forEach((x) =>
+          account.order({
+            market: 'perp',
+            symbol: x.symbol,
+            orderId: x.orderId,
+            clientId: x.clientOid,
+            direction: x.side,
+            type: x.orderType,
+            price: x.price,
+            quantity: x.size,
+            filled: x.baseVolume || 0,
+            reduceOnly:
+              (x as typeof x & { reduceOnly?: string }).reduceOnly === 'YES' || x.tradeSide === 'close',
+            time: x.cTime,
+          }),
+        );
+      }
       return account;
     },
     async cancel(o) {

@@ -1,3 +1,4 @@
+import { hyperliquidNotice } from '../config.js';
 import { BinanceSpot, BinanceFutures, Coinbase } from './clients.js';
 import { getOrderIdPrefix as htxPrefix, generateNewOrderID as htxId } from '@siebly/htx-api';
 import { OrderKitError } from './errors.js';
@@ -17,8 +18,6 @@ import { coinbasePerpetual, checkExchange, parseCanonicalSymbol, toExchangeSymbo
 import { gateSettlement } from './market-data.js';
 import type { ExchangeId, MarketType, Numeric, UnifiedOrderRequest } from './types.js';
 
-export const hyperliquidNotice =
-  'Hyperliquid SDK referral code SIEBLY: live writes may set this referral and trigger main-wallet approval of a 0.1% builder fee.';
 export function validateUnifiedOrder(order: UnifiedOrderRequest): void {
   checkExchange(order.exchange);
   if (
