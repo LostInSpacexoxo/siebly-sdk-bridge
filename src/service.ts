@@ -1,4 +1,4 @@
-import { methods, type Method, type Params } from './contracts.js';
+import { batchEnvelope, methods, type Method, type Params } from './contracts.js';
 import { type Config, version, hyperliquidNotice } from './config.js';
 import { Fault, invalid } from './errors.js';
 import { orderBook } from './books/market.js';
@@ -24,6 +24,20 @@ function portable<T extends { mapped: MappedSdkOrder }>(result: T) {
   );
   return { ...result, mapped: { ...result.mapped, payload } };
 }
+function serviceFault(err: unknown, notice: boolean) {
+  const f =
+    err instanceof Fault
+      ? err
+      : new Fault(-32000, safeError(err), err instanceof OrderKitError ? 422 : 502, {
+          kind: err instanceof OrderKitError ? 'order_validation' : 'upstream',
+        });
+  if (notice) f.data.warnings = [hyperliquidNotice];
+  return f;
+}
+// Two guarded decimal operands may each have an exponent up to 100 in magnitude.
+// Leave room for summing the full exponent range of 20 rounded notionals.
+const BatchDecimal = D.clone({ precision: 512 });
+
 export function service(cfg: Config) {
   const mode = cfg.live ? 'live' : 'dry-run';
   const caps = { maxNotionalUsd: cfg.maxNotionalUsd, maxOpenOrders: cfg.maxOpenOrders };
@@ -94,6 +108,39 @@ export function service(cfg: Config) {
       return { rules, rounded, risk, valid };
     },
     'orders.preview': async (a) => portable(await prepare(a, cfg)),
+    preview_orders_batch: async ({ orders }: { orders: unknown[] }) => {
+      const items = [];
+      let totalNotional = new BatchDecimal(0);
+      let validCount = 0;
+      let complete = true;
+      let disclosure: string | null = null;
+      for (const [index, order] of orders.entries()) {
+        const hl = order != null && typeof order === 'object' && 'exchange' in order && order.exchange === 'hyperliquid';
+        if (hl) disclosure = hyperliquidNotice;
+        try {
+          const parsed = methods['orders.preview'].input.safeParse(order);
+          if (!parsed.success) throw invalid();
+          allowed(parsed.data.exchange);
+          const preview = portable(await prepare(parsed.data, cfg));
+          items.push({ index, ok: true, preview });
+          totalNotional = totalNotional.plus(preview.risk.notionalUsd);
+          if (preview.valid) validCount++;
+        } catch (err) {
+          complete = false;
+          items.push({ index, ok: false, error: serviceFault(err, hl).json() });
+        }
+      }
+      const total = orders.length;
+      return {
+        items,
+        summary: {
+          total, validCount, invalidCount: total - validCount, totalNotionalUsd: totalNotional.toFixed(),
+          maxNotionalUsd: cfg.maxNotionalUsd, allValid: validCount === total,
+          allWithinItemCap: validCount === total, aggregateWithinCap: complete && totalNotional.lte(cfg.maxNotionalUsd),
+          hyperliquidFeeDisclosure: disclosure,
+        },
+      };
+    },
     'orders.place': async ({ confirmLive, ...order }) => {
       const result = await place(order, cfg, confirmLive);
       if ('error' in result)
@@ -154,7 +201,9 @@ export function service(cfg: Config) {
       'exchange' in input &&
       input.exchange === 'hyperliquid';
     try {
-      const args = methods[method].input.safeParse(input);
+      // Malformed legs are reported in place. Only the envelope fails the batch.
+      const schema = method === 'preview_orders_batch' ? batchEnvelope : methods[method].input;
+      const args = schema.safeParse(input);
       if (!args.success) throw invalid();
       if ('exchange' in args.data) allowed(args.data.exchange);
       if ('confirmLive' in args.data && args.data.confirmLive && !cfg.live)
@@ -163,14 +212,7 @@ export function service(cfg: Config) {
       const handler = handlers[method] as (a: typeof args.data) => unknown;
       return await handler(args.data);
     } catch (err) {
-      const f =
-        err instanceof Fault
-          ? err
-          : new Fault(-32000, safeError(err), err instanceof OrderKitError ? 422 : 502, {
-              kind: err instanceof OrderKitError ? 'order_validation' : 'upstream',
-            });
-      if (notice) f.data.warnings = [hyperliquidNotice];
-      throw f;
+      throw serviceFault(err, notice);
     }
   };
 }

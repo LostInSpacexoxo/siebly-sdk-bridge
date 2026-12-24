@@ -36,6 +36,7 @@ const order = {
 };
 const confirmLive = bool.default(false);
 const slippage = { ...many, market, side, depth };
+export const batchEnvelope = obj({ orders: z.unknown().array().min(1).max(20) });
 const inputs = {
   health: obj({}),
   exchanges: obj({}),
@@ -46,6 +47,7 @@ const inputs = {
   slippage: z.union([obj({ ...slippage, quantity: amount }), obj({ ...slippage, notional: amount })]),
   round: obj(order),
   preview: obj(order),
+  previewBatch: obj({ orders: obj(order).array().min(1).max(20) }),
   place: obj({ ...order, confirmLive }),
   cancel: z.union([
     obj({ ...one, confirmLive, orderId: id }),
@@ -165,6 +167,19 @@ const outputs = {
   }),
   round,
   preview,
+  previewBatch: obj({
+    items: z.union([
+      obj({ index: integer, ok: z.literal(true), preview }),
+      obj({ index: integer, ok: z.literal(false), error: obj({
+        code: integer, message: str, data: z.looseObject({ kind: str }),
+      }) }),
+    ]).array(),
+    summary: obj({
+      total: integer, validCount: integer, invalidCount: integer,
+      totalNotionalUsd: decimal, maxNotionalUsd: decimal, allValid: bool,
+      allWithinItemCap: bool, aggregateWithinCap: bool, hyperliquidFeeDisclosure: str.nullable(),
+    }),
+  }),
   place: preview.extend({
     dryRun: bool,
     submitted: bool,
@@ -267,6 +282,7 @@ export const methods = {
     '/v1/orders/preview',
     'Preview rounded order, risk and SDK arguments',
   ),
+  preview_orders_batch: endpoint('previewBatch', '/v1/orders/preview-batch', 'Preview 1–20 limit orders independently'),
   'orders.place': endpoint('place', '/v1/orders/place', 'Preview or submit a confirmed limit order'),
   'orders.cancel': endpoint('cancel', '/v1/orders/cancel', 'Preview or cancel one matching open order'),
   'account.balances': endpoint('balances', '/v1/account/balances', 'Balances aggregated by asset'),

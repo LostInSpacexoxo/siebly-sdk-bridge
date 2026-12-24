@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { MainClient } from 'binance';
 import { connect } from '../scripts/client.mjs';
 import { methods } from '../dist/contracts.js';
 import { openapi } from '../dist/openapi.js';
@@ -71,6 +72,26 @@ for (const mode of ['http', 'stdio']) {
         '198',
       );
       const hl = { ...order, exchange: 'hyperliquid', symbol: 'BTC/USDC', market: 'perp' };
+      const batch = await ok('preview_orders_batch', {
+        orders: [{ ...order, clientOrderId: 'batch' }, null, { ...order, price: '51' }, hl,
+          { ...order, exchange: 'kucoin' }, { ...order, confirmLive: true }],
+      });
+      assert.deepEqual(batch.items.map((item) => item.index), [0, 1, 2, 3, 4, 5]);
+      assert.equal(batch.items[0].preview.mapped.payload.newClientOrderId, new MainClient().getOrderIdPrefix() + 'batch');
+      assert.equal(batch.items[1].error.code, -32602);
+      assert.equal(batch.items[2].preview.valid, false);
+      assert.equal(batch.items[4].error.data.kind, 'disabled');
+      assert.equal(batch.items[5].error.code, -32602);
+      assert.deepEqual([batch.summary.validCount, batch.summary.invalidCount], [2, 4]);
+      assert.match(batch.summary.hyperliquidFeeDisclosure, notice);
+      assert.equal(batch.summary.aggregateWithinCap, false);
+      const multi = await ok('preview_orders_batch', { orders: Array(6).fill(order) });
+      assert.deepEqual(multi.summary, {
+        total: 6, validCount: 6, invalidCount: 0, totalNotionalUsd: '120', maxNotionalUsd: '100',
+        allValid: true, allWithinItemCap: true, aggregateWithinCap: false, hyperliquidFeeDisclosure: null,
+      });
+      await fails('preview_orders_batch', { orders: [] }, -32602);
+      await fails('preview_orders_batch', { orders: Array(21).fill(order) }, -32602);
       for (const method of ['orders.preview', 'orders.place'])
         assert.match((await ok(method, hl)).warnings[0], notice);
       assert.match(
@@ -151,7 +172,7 @@ test('HTTP bearer authentication, discovery and request boundaries', async (t) =
   assert.deepEqual(doc, openapi());
   assert.equal(doc.openapi, '3.1.0');
   assert.match(doc.info.description, notice);
-  assert.equal(Object.keys(doc.paths).length, 16);
+  assert.equal(Object.keys(doc.paths).length, 17);
   for (const { path, verb } of Object.values(methods)) {
     const op = doc.paths[path][verb];
     const schema = op.responses['200'].content['application/json'].schema;
