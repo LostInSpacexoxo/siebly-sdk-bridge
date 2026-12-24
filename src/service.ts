@@ -115,7 +115,11 @@ export function service(cfg: Config) {
       let complete = true;
       let disclosure: string | null = null;
       for (const [index, order] of orders.entries()) {
-        const hl = order != null && typeof order === 'object' && 'exchange' in order && order.exchange === 'hyperliquid';
+        const hl =
+          order != null &&
+          typeof order === 'object' &&
+          'exchange' in order &&
+          order.exchange === 'hyperliquid';
         if (hl) disclosure = hyperliquidNotice;
         try {
           const parsed = methods['orders.preview'].input.safeParse(order);
@@ -134,9 +138,14 @@ export function service(cfg: Config) {
       return {
         items,
         summary: {
-          total, validCount, invalidCount: total - validCount, totalNotionalUsd: totalNotional.toFixed(),
-          maxNotionalUsd: cfg.maxNotionalUsd, allValid: validCount === total,
-          allWithinItemCap: validCount === total, aggregateWithinCap: complete && totalNotional.lte(cfg.maxNotionalUsd),
+          total,
+          validCount,
+          invalidCount: total - validCount,
+          totalNotionalUsd: totalNotional.toFixed(),
+          maxNotionalUsd: cfg.maxNotionalUsd,
+          allValid: validCount === total,
+          allWithinItemCap: validCount === total,
+          aggregateWithinCap: complete && totalNotional.lte(cfg.maxNotionalUsd),
           hyperliquidFeeDisclosure: disclosure,
         },
       };

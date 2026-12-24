@@ -1,19 +1,10 @@
+import { gateMarketTransport } from '../../market/transport.js';
 import { RestClient } from 'gateio-api';
 import type { BookRequest } from '../market.js';
-import { multiplier, snapshot, transport } from './shared.js';
+import { multiplier, snapshot } from './shared.js';
 
 export async function gate(r: BookRequest) {
-  const client = new RestClient(
-    {},
-    {
-      ...transport,
-      transformRequest(data, headers) {
-        // Gate's legacy response format can truncate fractional contract counts.
-        headers.set('X-Gate-Size-Decimal', '1');
-        return data;
-      },
-    },
-  );
+  const client = new RestClient({}, { ...gateMarketTransport, signal: r.signal });
   const instrument = `${r.base}_${r.quote}`;
   if (r.market === 'spot') {
     const book = await client.getSpotOrderBook({ currency_pair: instrument, limit: Math.min(r.depth, 1000) });

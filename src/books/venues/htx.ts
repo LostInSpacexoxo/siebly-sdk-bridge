@@ -4,13 +4,13 @@ import { multiplier, snapshot, transport } from './shared.js';
 
 export async function htx(r: BookRequest) {
   if (r.market === 'spot') {
-    const client = new SpotClient({}, transport);
+    const client = new SpotClient({}, { ...transport, signal: r.signal });
     const symbol = (r.base + r.quote).toLowerCase();
     // With step0, omitting depth requests the 150-level unaggregated snapshot.
     const { tick } = await client.getMarketDepth({ symbol, type: 'step0' });
     return snapshot(r, symbol, tick, (row) => row);
   }
-  const client = new FuturesClient({}, transport);
+  const client = new FuturesClient({}, { ...transport, signal: r.signal });
   const contract_code = `${r.base}-${r.quote}`;
   const [{ data }, { tick }] = await Promise.all([
     client.getLinearSwapContractInfo({ contract_code, business_type: 'swap' }),

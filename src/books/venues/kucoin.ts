@@ -4,7 +4,7 @@ import { multiplier, snapshot, transport } from './shared.js';
 
 export async function kucoin(r: BookRequest) {
   if (r.market === 'spot') {
-    const client = new SpotClient({}, transport);
+    const client = new SpotClient({}, { ...transport, signal: r.signal });
     const symbol = `${r.base}-${r.quote}`;
     const book =
       r.depth <= 20
@@ -12,7 +12,7 @@ export async function kucoin(r: BookRequest) {
         : await client.getOrderBookLevel100({ symbol });
     return snapshot(r, symbol, book.data, (row) => row);
   }
-  const client = new FuturesClient({}, transport);
+  const client = new FuturesClient({}, { ...transport, signal: r.signal });
   const symbol = `${r.base === 'BTC' ? 'XBT' : r.base}${r.quote}M`;
   const [{ data: meta }, { data: book }] = await Promise.all([
     client.getSymbol({ symbol }),

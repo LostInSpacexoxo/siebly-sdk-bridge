@@ -4,12 +4,12 @@ import { snapshot, transport } from './shared.js';
 
 export async function coinbase(r: BookRequest) {
   if (r.market === 'spot') {
-    const client = new CBAdvancedTradeClient({}, transport);
+    const client = new CBAdvancedTradeClient({}, { ...transport, signal: r.signal });
     const instrument = `${r.base}-${r.quote}`;
     const { pricebook } = await client.getPublicProductBook({ product_id: instrument, limit: r.depth });
     return snapshot(r, instrument, pricebook, (row) => [row.price, row.size]);
   }
-  const client = new CBAdvancedTradeGlobalClient({}, transport);
+  const client = new CBAdvancedTradeGlobalClient({}, { ...transport, signal: r.signal });
   const instruments = await client.getInstruments({ currency: r.quote, kind: 'future' });
   const meta = instruments.find(
     (i) =>

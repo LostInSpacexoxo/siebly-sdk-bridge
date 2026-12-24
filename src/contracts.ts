@@ -9,6 +9,15 @@ const symbol = z
   .string()
   .max(80)
   .regex(/^[A-Za-z0-9]+\/[A-Za-z0-9]+(?::[A-Za-z0-9]+)?$/);
+export const streamChannel = z.enum(['bbo', 'orderbook', 'trades']);
+export const streamInput = obj({
+  exchange,
+  symbol,
+  market: z.enum(['spot', 'linear']).default('spot'),
+  channels: streamChannel.array().min(1).max(3).default(['bbo']),
+  depth: z.int().min(1).max(50).default(10),
+  intervalMs: z.int().min(500).max(10000).default(2000),
+});
 const amount = z
   .string()
   .max(80)
@@ -168,16 +177,30 @@ const outputs = {
   round,
   preview,
   previewBatch: obj({
-    items: z.union([
-      obj({ index: integer, ok: z.literal(true), preview }),
-      obj({ index: integer, ok: z.literal(false), error: obj({
-        code: integer, message: str, data: z.looseObject({ kind: str }),
-      }) }),
-    ]).array(),
+    items: z
+      .union([
+        obj({ index: integer, ok: z.literal(true), preview }),
+        obj({
+          index: integer,
+          ok: z.literal(false),
+          error: obj({
+            code: integer,
+            message: str,
+            data: z.looseObject({ kind: str }),
+          }),
+        }),
+      ])
+      .array(),
     summary: obj({
-      total: integer, validCount: integer, invalidCount: integer,
-      totalNotionalUsd: decimal, maxNotionalUsd: decimal, allValid: bool,
-      allWithinItemCap: bool, aggregateWithinCap: bool, hyperliquidFeeDisclosure: str.nullable(),
+      total: integer,
+      validCount: integer,
+      invalidCount: integer,
+      totalNotionalUsd: decimal,
+      maxNotionalUsd: decimal,
+      allValid: bool,
+      allWithinItemCap: bool,
+      aggregateWithinCap: bool,
+      hyperliquidFeeDisclosure: str.nullable(),
     }),
   }),
   place: preview.extend({
@@ -282,7 +305,11 @@ export const methods = {
     '/v1/orders/preview',
     'Preview rounded order, risk and SDK arguments',
   ),
-  preview_orders_batch: endpoint('previewBatch', '/v1/orders/preview-batch', 'Preview 1–20 limit orders independently'),
+  preview_orders_batch: endpoint(
+    'previewBatch',
+    '/v1/orders/preview-batch',
+    'Preview 1–20 limit orders independently',
+  ),
   'orders.place': endpoint('place', '/v1/orders/place', 'Preview or submit a confirmed limit order'),
   'orders.cancel': endpoint('cancel', '/v1/orders/cancel', 'Preview or cancel one matching open order'),
   'account.balances': endpoint('balances', '/v1/account/balances', 'Balances aggregated by asset'),

@@ -3,7 +3,7 @@ import type { BookRequest } from '../market.js';
 import { snapshot, transport } from './shared.js';
 
 export async function hyperliquid(r: BookRequest) {
-  const client = new RestClient({}, transport);
+  const client = new RestClient({}, { ...transport, signal: r.signal });
   const name = r.market === 'spot' ? `${r.base}/${r.quote}` : r.base;
   const asset = await client.resolveAsset(name);
   if (asset.kind !== r.market) throw new Error(`No ${r.market} book for ${name}`);
