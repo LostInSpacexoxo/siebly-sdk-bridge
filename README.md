@@ -1,4 +1,4 @@
-# siebly-sdk-bridge v0.1.0
+# siebly-sdk-bridge v0.2.0
 
 Install from GitHub with **Node.js 20+**. npm publication is queued.
 
@@ -9,7 +9,7 @@ siebly-sdk-bridge --version
 
 **Hyperliquid write notice.** The Hyperliquid SDK uses referral code **`SIEBLY`**. A live write can set the referral and trigger main-wallet approval of a **0.1% builder fee**. Read the warning returned by `orders.preview`, `orders.place` and `orders.cancel` before confirming a write. Dry-run calls show the notice without requesting approval.
 
-One local Node process gives Python, Go, Rust and OpenAPI-generated clients access to ten exchanges. The Siebly SDKs make exchange integration easy with request signing, typed models and reconnect support. The bridge routes order submissions and cancellations through those SDKs, preserving their broker headers, referral fields and client order ID prefixes.
+One local Node process gives Python, Go, Rust, C#, Java and OpenAPI-generated clients access to ten exchanges. The bridge uses the Siebly SDKs because they are easy to use — request signing, WebSocket reconnects, and TypeScript types come with each integration. The bridge routes order submissions and cancellations through those SDKs, preserving their broker headers, referral fields and client order ID prefixes.
 
 ## Start the bridge
 
@@ -22,7 +22,7 @@ siebly-sdk-bridge openapi > openapi.json  # no listening server required
 siebly-sdk-bridge --help
 ```
 
-The HTTP default is `127.0.0.1:8765`. Set `SIEBLY_BRIDGE_TOKEN` in the server environment to require bearer authentication on `/v1/*` and `/rpc`. The CLI also accepts `--auth-token "$SIEBLY_BRIDGE_TOKEN"`. Health and schema discovery are public. Use the bridge bearer token exclusively for HTTP authentication. Exchange credentials belong in the sidecar environment. The service rejects query parameters, unknown request fields and unsupported headers. Browser-origin requests are disabled.
+The HTTP default is `127.0.0.1:8765`. Set `SIEBLY_BRIDGE_TOKEN` in the server environment to require bearer authentication on `/v1/*` and `/rpc`. The CLI also accepts `--auth-token "$SIEBLY_BRIDGE_TOKEN"`. Health and schema discovery are public. Use the bridge bearer token exclusively for HTTP authentication. Exchange credentials belong in the sidecar environment. Only the SSE route accepts query parameters. The service rejects unknown request fields and unsupported headers. Browser-origin requests are disabled.
 
 ### JSON-RPC over stdio
 
@@ -33,7 +33,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"bridge.health"}' | siebly-sdk-b
 ```
 
 ```json
-{"jsonrpc":"2.0","id":1,"result":{"ok":true,"mode":"dry-run","version":"0.1.0","exchanges":["gateio","kucoin","coinbase","kraken","htx","hyperliquid","binance","bybit","okx","bitget"],"caps":{"maxNotionalUsd":"100","maxOpenOrders":10}}}
+{"jsonrpc":"2.0","id":1,"result":{"ok":true,"mode":"dry-run","version":"0.2.0","exchanges":["gateio","kucoin","coinbase","kraken","htx","hyperliquid","binance","bybit","okx","bitget"],"caps":{"maxNotionalUsd":"100","maxOpenOrders":10}}}
 ```
 
 Correlate replies by `id`. Notifications omit the ID and receive no reply. A batch produces one response array, omitting notifications. EOF drains pending stdio requests. SIGINT and SIGTERM stop the sidecar. Status messages use stderr. The request size limit is 1 MiB per line or HTTP body.
@@ -58,6 +58,79 @@ curl -fsS --json '{"jsonrpc":"2.0","id":"venues","method":"bridge.exchanges"}' \
 
 For protected endpoints on an authenticated server, add `-H "Authorization: Bearer $SIEBLY_BRIDGE_TOKEN"`. REST returns the method result directly. Errors carry `error.code`, `error.message` and `error.data.kind`. JSON-RPC uses the standard protocol error codes and application codes in the −32000 range. RPC notifications over HTTP return 204.
 
+### Stream market data
+
+For Server-Sent Events, `curl -N` displays each event as it arrives. On a server with bearer auth enabled, add `-H "Authorization: Bearer $SIEBLY_BRIDGE_TOKEN"`.
+
+```sh
+curl -N 'http://127.0.0.1:8765/v1/stream/market?exchange=binance&symbol=BTC%2FUSDT&channels=bbo,orderbook,trades&depth=5'
+```
+
+The first event is `ready`. Each `market` event identifies the venue, canonical symbol, market, channel, upstream source and bridge time (`ts`, Unix milliseconds). An `error` event identifies a recoverable venue failure. Keepalive comments arrive every 15 seconds. Close the connection to stop the feed.
+
+| Channel | Data |
+| --- | --- |
+| `bbo` | `bidPrice`, `bidSize`, `askPrice`, `askSize`, `midPrice`, `spreadBps` |
+| `orderbook` | Full replacement snapshot. `bids` and `asks` are sorted arrays of `[price, baseQuantity]` up to the requested `depth`. |
+| `trades` | One print per event. `tradeId` is a string, `side` is the taker's `buy` or `sell`, and `timestamp` is the venue time in Unix milliseconds. |
+
+Price, size, spread and trade timestamp values are decimal strings. Streaming accepts `market=spot` (default) or `linear`. The default channel is `bbo`. Depth defaults to 10 and accepts 1–50. The `intervalMs` option controls the delay between SDK polls, from 500 to 10000 ms (default 2000).
+
+Hyperliquid uses SDK WebSocket snapshots and trade prints. Binance, Coinbase and Gate spot trades, plus Bybit and Bitget spot and linear trades, also use SDK WebSockets. The other feeds poll public SDK depth or recent-trade methods, retaining decimal precision and converting contract counts to base size. The `source` field identifies the upstream as `ws` or `poll` on either client transport. Polling emits recent prints on subscribe and de-duplicates overlapping windows. A busy market can produce more trades between polls than the venue returns in one window.
+
+For WebSocket, open `ws://127.0.0.1:8765/v1/ws/market`. Set the same Authorization header on the upgrade when bearer auth is configured. For example, with `wscat` installed, run the following command and enter one JSON message per line.
+
+```sh
+wscat -c ws://127.0.0.1:8765/v1/ws/market
+```
+
+```jsonl
+{"op":"subscribe","exchange":"binance","symbol":"BTC/USDT","market":"spot","channels":["bbo","trades"]}
+{"op":"unsubscribe","exchange":"binance","symbol":"BTC/USDT","market":"spot","channels":["trades"]}
+{"op":"ping"}
+```
+
+Replies carry a `type` of `subscribed`, `market`, `unsubscribed`, `pong` or `error`. The example leaves BBO active. A socket can hold 20 distinct exchange, market, symbol and channel combinations. Subscribing to an active channel is idempotent. To change its depth or interval, unsubscribe and subscribe again.
+
+### Preview a batch of orders
+
+Both transports accept 1–20 existing preview requests, with the order market spelled `spot` or `perp`. The batch runs only the preview pipeline, including on a server started with `--live`.
+
+```sh
+orders='{"orders":[{"exchange":"binance","symbol":"BTC/USDT","market":"spot","side":"buy","price":"50000","quantity":"0.0002"},{"exchange":"binance","symbol":"BTC/USDT","market":"spot","side":"buy","price":"49000","quantity":"0.0002"}]}'
+curl -fsS --json "$orders" http://127.0.0.1:8765/v1/orders/preview-batch
+
+# The same JSON-RPC request works over stdio or POST /rpc.
+printf '{"jsonrpc":"2.0","id":1,"method":"preview_orders_batch","params":%s}\n' "$orders" | siebly-sdk-bridge --stdio
+```
+
+`items` preserves input order and zero-based indices. A completed leg has `ok: true` and a full `preview`, including broker mapping and `valid`. An over-cap leg retains its calculated notional and has `preview.valid: false`. A malformed, disabled or failed leg has `ok: false` and a structured `error`.
+
+`totalNotionalUsd` sums every calculated risk notional, including over-cap legs. `maxNotionalUsd` is the configured cap. `validCount` counts valid previews. `allWithinItemCap` requires every leg to complete within its individual cap. `aggregateWithinCap` requires complete notionals and a total at or below that same cap. `hyperliquidFeeDisclosure` contains the referral and builder-fee notice when the batch includes Hyperliquid, and is otherwise null.
+
+### Captured public Testnet output
+
+These excerpts came from a keyless dry-run bridge connected to the public Binance Spot Testnet. Run `npm run build && node scripts/verify-streams.mjs` to capture a fresh batch summary, SSE event and WebSocket frame.
+
+**Batch summary**
+
+```json
+{"total":2,"validCount":2,"invalidCount":0,"totalNotionalUsd":"19.8","maxNotionalUsd":"100","allValid":true,"allWithinItemCap":true,"aggregateWithinCap":true,"hyperliquidFeeDisclosure":null}
+```
+
+**SSE BBO**
+
+```text
+event: market
+data: {"channel":"bbo","exchange":"binance","symbol":"BTC/USDT","market":"spot","source":"poll","ts":1798142584329,"data":{"bidPrice":"48296.66","bidSize":"23.36589","askPrice":"48296.67","askSize":"7.1602","midPrice":"48296.665","spreadBps":"0.0020705363403456532661209630105929674440253793921381528103441510920060422391483967"}}
+```
+
+**WebSocket trade**
+
+```json
+{"type":"market","channel":"trades","exchange":"binance","symbol":"BTC/USDT","market":"spot","source":"ws","ts":1798142585311,"data":{"tradeId":"1674743","price":"48347.02","quantity":"0.00198","side":"buy","timestamp":"1798142585242"}}
+```
+
 ### Methods
 
 | JSON-RPC method | REST route | Parameters |
@@ -71,13 +144,14 @@ For protected endpoints on an authenticated server, add `-H "Authorization: Bear
 | `market.estimateSlippage` | `POST /v1/market/slippage` | Quote parameters, `side`, exactly one of `quantity` and `notional`, optional `depth` |
 | `orders.round` | `POST /v1/orders/round` | Limit order |
 | `orders.preview` | `POST /v1/orders/preview` | Limit order |
+| `preview_orders_batch` | `POST /v1/orders/preview-batch` | `orders` array of 1–20 preview requests |
 | `orders.place` | `POST /v1/orders/place` | Limit order, optional `confirmLive` |
 | `orders.cancel` | `POST /v1/orders/cancel` | `exchange`, `market`, `symbol`, exactly one of `orderId` and `clientOrderId`, optional `confirmLive` |
 | `account.balances` | `POST /v1/account/balances` | `exchange` |
 | `account.positions` | `POST /v1/account/positions` | `exchange` |
 | `account.openOrders` | `POST /v1/account/open-orders` | `exchange`, optional `market` and `symbol` |
 
-Use decimal **strings** for prices, base quantities and quote notionals. Market is `spot` or `perp`. Supported intervals are `1m`, `5m`, `15m`, `1h`, `4h` and `1d`. Candles are ordered by opening time (Unix milliseconds), include the current bucket if available, and may contain gaps. Funding rates are fractions. Unavailable fields such as the next funding time are nullable. A multi-venue result contains an entry per exchange with either `value` or `error`. Only full visible fills qualify for slippage's `bestVenue` (lowest buy VWAP or highest sell VWAP).
+Use decimal **strings** for prices, base quantities and quote notionals. Request/response market methods and order previews use `spot` or `perp`. Supported intervals are `1m`, `5m`, `15m`, `1h`, `4h` and `1d`. Candles are ordered by opening time (Unix milliseconds), include the current bucket if available, and may contain gaps. Funding rates are fractions. Unavailable fields such as the next funding time are nullable. A multi-venue result contains an entry per exchange with either `value` or `error`. Only full visible fills qualify for slippage's `bestVenue` (lowest buy VWAP or highest sell VWAP).
 
 Use the venue's settlement currency in the pair. For example, use `BTC/USD` on Kraken Futures and `BTC/USDC` on Coinbase Global. Hyperliquid spot maps `BTC/USDC` and `ETH/USDC` to the wrapped base assets. Order books sort bids descending and asks ascending before trimming depth. Sizes are in base units. Private open orders also report their native `quantityUnit`.
 
