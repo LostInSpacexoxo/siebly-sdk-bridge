@@ -1,6 +1,6 @@
 // Test-process preload only. The installed CLI has no fixture switch.
 import './offline.mjs';
-import { MainClient, USDMClient } from 'binance';
+import { MainClient, USDMClient, WebsocketClient } from 'binance';
 import { RestClient as Hyperliquid } from '@siebly/hyperliquid-api';
 import { DerivativesClient } from '@siebly/kraken-api';
 
@@ -99,3 +99,25 @@ DerivativesClient.prototype.getOrderbook = async () => ({
 MainClient.prototype.getKlines = async ({ startTime }) => [
   [startTime, '100.000000000000000001', '103', '99', '101', '1.000000000000000001', 0, '101.5'],
 ];
+
+MainClient.prototype.getRecentTrades = async () => [
+  {
+    id: '9007199254740993',
+    price: '99',
+    qty: '0.1234567890123456789',
+    isBuyerMaker: true,
+    time: 1700000000000,
+  },
+];
+
+WebsocketClient.prototype.subscribeSpotTrades = async function (symbol) {
+  this.emit('message', {
+    e: 'trade',
+    s: symbol,
+    t: '9007199254740993',
+    p: '99',
+    q: '0.1234567890123456789',
+    T: 1700000000000,
+    m: true,
+  });
+};

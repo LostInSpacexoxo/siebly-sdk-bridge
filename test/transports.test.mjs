@@ -73,11 +73,23 @@ for (const mode of ['http', 'stdio']) {
       );
       const hl = { ...order, exchange: 'hyperliquid', symbol: 'BTC/USDC', market: 'perp' };
       const batch = await ok('preview_orders_batch', {
-        orders: [{ ...order, clientOrderId: 'batch' }, null, { ...order, price: '51' }, hl,
-          { ...order, exchange: 'kucoin' }, { ...order, confirmLive: true }],
+        orders: [
+          { ...order, clientOrderId: 'batch' },
+          null,
+          { ...order, price: '51' },
+          hl,
+          { ...order, exchange: 'kucoin' },
+          { ...order, confirmLive: true },
+        ],
       });
-      assert.deepEqual(batch.items.map((item) => item.index), [0, 1, 2, 3, 4, 5]);
-      assert.equal(batch.items[0].preview.mapped.payload.newClientOrderId, new MainClient().getOrderIdPrefix() + 'batch');
+      assert.deepEqual(
+        batch.items.map((item) => item.index),
+        [0, 1, 2, 3, 4, 5],
+      );
+      assert.equal(
+        batch.items[0].preview.mapped.payload.newClientOrderId,
+        new MainClient().getOrderIdPrefix() + 'batch',
+      );
       assert.equal(batch.items[1].error.code, -32602);
       assert.equal(batch.items[2].preview.valid, false);
       assert.equal(batch.items[4].error.data.kind, 'disabled');
@@ -87,8 +99,15 @@ for (const mode of ['http', 'stdio']) {
       assert.equal(batch.summary.aggregateWithinCap, false);
       const multi = await ok('preview_orders_batch', { orders: Array(6).fill(order) });
       assert.deepEqual(multi.summary, {
-        total: 6, validCount: 6, invalidCount: 0, totalNotionalUsd: '120', maxNotionalUsd: '100',
-        allValid: true, allWithinItemCap: true, aggregateWithinCap: false, hyperliquidFeeDisclosure: null,
+        total: 6,
+        validCount: 6,
+        invalidCount: 0,
+        totalNotionalUsd: '120',
+        maxNotionalUsd: '100',
+        allValid: true,
+        allWithinItemCap: true,
+        aggregateWithinCap: false,
+        hyperliquidFeeDisclosure: null,
       });
       await fails('preview_orders_batch', { orders: [] }, -32602);
       await fails('preview_orders_batch', { orders: Array(21).fill(order) }, -32602);
@@ -149,7 +168,7 @@ for (const mode of ['http', 'stdio']) {
     assert.equal((await raw('{')).error.code, -32700);
     assert.equal((await raw('{}')).error.code, -32600);
     const request = { jsonrpc: '2.0', method: 'initialize', id: 'init' };
-    assert.equal((await raw(JSON.stringify(request))).result.version, '0.1.0');
+    assert.equal((await raw(JSON.stringify(request))).result.version, '0.2.0');
     const batch = await raw(
       JSON.stringify([
         { jsonrpc: '2.0', method: 'bridge.health' },
@@ -172,7 +191,7 @@ test('HTTP bearer authentication, discovery and request boundaries', async (t) =
   assert.deepEqual(doc, openapi());
   assert.equal(doc.openapi, '3.1.0');
   assert.match(doc.info.description, notice);
-  assert.equal(Object.keys(doc.paths).length, 17);
+  assert.equal(Object.keys(doc.paths).length, 19);
   for (const { path, verb } of Object.values(methods)) {
     const op = doc.paths[path][verb];
     const schema = op.responses['200'].content['application/json'].schema;
@@ -185,6 +204,12 @@ test('HTTP bearer authentication, discovery and request boundaries', async (t) =
   assert.equal((await s.http('/rpc', {})).status, 401);
   assert.equal((await s.http('/v1/exchanges', undefined, auth)).status, 200);
   assert.equal((await s.http('/rpc', { jsonrpc: '2.0', method: 'bridge.health' }, auth)).status, 204);
+  const batch = await s.http(
+    '/rpc',
+    { jsonrpc: '2.0', id: 2, method: 'preview_orders_batch', params: { orders: [order] } },
+    auth,
+  );
+  assert.equal((await batch.json()).result.summary.totalNotionalUsd, '20');
   assert.equal((await s.http('/v1/exchanges?apiKey=fixture', undefined, auth)).status, 400);
   assert.equal((await s.http('/v1/exchanges', undefined, { ...auth, 'x-api-key': 'fixture' })).status, 400);
   assert.equal((await s.http('/rpc', { blob: 'x'.repeat(1024 * 1024) }, auth)).status, 413);

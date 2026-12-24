@@ -8,6 +8,7 @@ import { openapi } from './openapi.js';
 import { parse, rpc, rpcError } from './rpc.js';
 import type { Dispatch } from './service.js';
 
+import { streaming, ssePath, wsPath } from './streams/http.js';
 import { maxBytes } from './rpc.js';
 async function body(req: IncomingMessage) {
   const chunks: Buffer[] = [];
@@ -57,17 +58,22 @@ const headers = new Set([
 export async function listen(cfg: Config, dispatch: Dispatch) {
   const routes = new Map(Object.entries(methods).map(([name, route]) => [route.path, name as Method]));
   const doc = openapi();
+  const streams = streaming(cfg);
   const server = createServer({ headersTimeout: 10000, requestTimeout: 30000 }, async (req, res) => {
     try {
-      const path = req.url ?? '';
-      if (path.includes('?') || Object.keys(req.headers).some((key) => !headers.has(key)))
+      const url = req.url ?? '';
+      const path = url.split('?', 1)[0];
+      if (
+        (url.includes('?') && path !== ssePath) ||
+        Object.keys(req.headers).some((key) => !headers.has(key))
+      )
         throw new Fault(-32600, 'Unsupported query or header', 400, { kind: 'request_metadata' });
       if (req.headers.authorization && (!cfg.token || !authorized(req.headers.authorization, cfg.token)))
         throw new Fault(-32001, 'Invalid bridge bearer credential', 401, { kind: 'unauthorized' });
       if (req.headers.origin)
         throw new Fault(-32600, 'Browser origins are disabled', 403, { kind: 'origin' });
       const name = routes.get(path);
-      if (!name && path !== '/rpc' && path !== '/openapi.json')
+      if (!name && path !== ssePath && path !== wsPath && path !== '/rpc' && path !== '/openapi.json')
         throw new Fault(-32601, 'Route not found', 404, { kind: 'route' });
       if (
         path !== '/healthz' &&
@@ -86,6 +92,11 @@ export async function listen(cfg: Config, dispatch: Dispatch) {
       if (verb === 'GET') {
         if (req.headers['transfer-encoding'] || Number(req.headers['content-length'] ?? 0) !== 0)
           throw new Fault(-32600, 'Unexpected request body', 400, { kind: 'body' });
+        if (path === wsPath) {
+          res.setHeader('Upgrade', 'websocket');
+          throw new Fault(-32600, 'WebSocket upgrade required', 426, { kind: 'upgrade' });
+        }
+        if (path === ssePath) return streams.sse(req, res);
         return json(res, 200, name ? await dispatch(name, {}) : doc);
       }
       if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json')
@@ -105,6 +116,11 @@ export async function listen(cfg: Config, dispatch: Dispatch) {
       json(res, f.status, { error: f.json() });
     }
   });
+  streams.attach(
+    server,
+    (header) => (cfg.token ? authorized(header, cfg.token) : header === undefined),
+    headers,
+  );
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(cfg.port, cfg.host, resolve);
@@ -115,5 +131,9 @@ export async function listen(cfg: Config, dispatch: Dispatch) {
       url: 'http://' + (address.includes(':') ? '[' + address + ']' : address) + ':' + port,
     }) + '\n',
   );
-  return () => new Promise<void>((resolve) => server.close(() => resolve()));
+  return () =>
+    new Promise<void>((resolve) => {
+      server.close(() => resolve());
+      streams.close();
+    });
 }

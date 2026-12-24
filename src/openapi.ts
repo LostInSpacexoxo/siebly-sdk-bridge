@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { methods } from './contracts.js';
+import { methods, streamInput } from './contracts.js';
 import { hyperliquidNotice, version } from './config.js';
 
 type Schema = Record<string, unknown>;
@@ -58,7 +58,7 @@ export function openapi() {
       [endpoint.verb]: {
         operationId: title[0].toLowerCase() + title.slice(1),
         summary: endpoint.summary,
-        ...(['orders.preview', 'orders.place', 'orders.cancel'].includes(name) && {
+        ...(['orders.preview', 'preview_orders_batch', 'orders.place', 'orders.cancel'].includes(name) && {
           description: hyperliquidNotice,
         }),
         security: endpoint.path === '/healthz' ? [] : protectedEndpoint,
@@ -79,6 +79,84 @@ export function openapi() {
       },
     });
   }
+  const stream = schema(streamInput, 'input').properties!;
+  const channels = {
+    type: 'string',
+    pattern: '^(bbo|orderbook|trades)(,(bbo|orderbook|trades))*$',
+    default: 'bbo',
+  };
+  const decimal = { type: 'string', description: 'Exact decimal string' };
+  const levels = { type: 'array', items: { type: 'array', items: decimal, minItems: 2, maxItems: 2 } };
+  const object = (properties: Schema) => ({ type: 'object', properties, required: Object.keys(properties) });
+  function event(channel: string, data: Schema) {
+    return object({
+      channel: { const: channel },
+      exchange: stream.exchange,
+      symbol: stream.symbol,
+      market: stream.market,
+      source: { enum: ['ws', 'poll'] },
+      ts: { type: 'integer', description: 'Bridge time in Unix milliseconds' },
+      data: object(data),
+    });
+  }
+  schemas.MarketEvent = {
+    oneOf: [
+      event('bbo', {
+        bidPrice: decimal,
+        bidSize: decimal,
+        askPrice: decimal,
+        askSize: decimal,
+        midPrice: decimal,
+        spreadBps: decimal,
+      }),
+      event('orderbook', { depth: stream.depth, bids: levels, asks: levels }),
+      event('trades', {
+        tradeId: { type: 'string' },
+        price: decimal,
+        quantity: decimal,
+        side: { enum: ['buy', 'sell'] },
+        timestamp: decimal,
+      }),
+    ],
+  };
+  paths['/v1/stream/market'] = {
+    get: {
+      operationId: 'streamMarket',
+      summary: 'Stream public market data as Server-Sent Events',
+      description:
+        'Opens with ready, then emits market events (MarketEvent JSON), recoverable error events and keepalive comments. The WebSocket transport uses GET /v1/ws/market with HTTP Upgrade.',
+      security: protectedEndpoint,
+      parameters: Object.entries({ ...stream, channels }).map(([name, value]) => ({
+        name,
+        in: 'query',
+        required: name === 'exchange' || name === 'symbol',
+        schema: value,
+      })),
+      responses: {
+        '200': {
+          description: 'UTF-8 SSE stream. Each market event contains one normalized market payload.',
+          content: {
+            'text/event-stream': { schema: { type: 'string' }, 'x-market-event-schema': ref('MarketEvent') },
+          },
+        },
+        default: errorResponse,
+      },
+    },
+  };
+  paths['/v1/ws/market'] = {
+    get: {
+      operationId: 'upgradeMarketWebSocket',
+      summary: 'Upgrade to an RFC 6455 market WebSocket',
+      description:
+        'Send JSON subscribe, unsubscribe or ping frames. Replies are subscribed, unsubscribed, pong, market or error frames. A socket can subscribe to 20 instrument/channel combinations.',
+      security: protectedEndpoint,
+      responses: {
+        '101': { description: 'Switching Protocols' },
+        '426': errorResponse,
+        default: errorResponse,
+      },
+    },
+  };
   schemas.RpcRequest = { oneOf: rpcRequests };
   const rpcBase = { jsonrpc: { const: '2.0' }, id: identifier };
   schemas.RpcResponse = {

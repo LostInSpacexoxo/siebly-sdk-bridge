@@ -18,13 +18,13 @@ export const tracing = () => traceFlags.some((name) => Boolean(process.env[name]
 export const hyperliquidNotice =
   'Hyperliquid SDK referral code SIEBLY: live writes may set this referral and trigger main-wallet approval of a 0.1% builder fee.';
 
-export const version = '0.1.0';
-export const help = `siebly-sdk-bridge 0.1.0
+export const version = '0.2.0';
+export const help = `siebly-sdk-bridge ${version}
 
 Usage: siebly-sdk-bridge [--stdio | --http] [options]
 
   --stdio                  JSON-RPC 2.0 over NDJSON (default)
-  --http                   REST, /rpc, /openapi.json and /healthz
+  --http                   REST, SSE, WebSocket, /rpc, /openapi.json and /healthz
   openapi                  Print the OpenAPI 3.1 document and exit
   --auth-token TOKEN       Require bearer auth on /v1/* and /rpc (or SIEBLY_BRIDGE_TOKEN)
   --host HOST              HTTP bind address (default 127.0.0.1)
