@@ -1,6 +1,17 @@
 # siebly-sdk-bridge v0.2.0
 
-Install from GitHub with **Node.js 20+**. npm publication is queued.
+## Install from npm
+
+Use **Node.js 20+**.
+
+```sh
+npx -y siebly-sdk-bridge --help
+# or install the binary globally
+npm install --global siebly-sdk-bridge
+siebly-sdk-bridge --version
+```
+
+## Install from GitHub
 
 ```sh
 npm install --global github:LostInSpacexoxo/siebly-sdk-bridge
